@@ -2,7 +2,7 @@ import socket
 import threading
 import os 
 
-SERVER_IP = "0.0.0.0"   # CHANGE IT TO SERVER's IP
+SERVER_IP = "127.0.0.1"   # CHANGE IT TO SERVER's IP
 PORT = 8080
 
 
@@ -18,6 +18,7 @@ def recieving(client_socket: socket.socket, stop_event: threading.Event):
             print("\n [Disconnected from server]")
             break
         print(f"{recieve.decode()}", end="")
+    stop_event.set()
 
 def sending(client_socket, stop_event):
     while True:
@@ -28,7 +29,7 @@ def sending(client_socket, stop_event):
         try:
             client_socket.sendall(message.encode())
         except OSError:
-            stop_event.is_set()
+            stop_event.set()
             break
 
 def main():

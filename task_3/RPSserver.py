@@ -63,16 +63,26 @@ class ServerGameCoordinator:
         with self.lock:
             sockets = list(self.players.keys()) # To avoid idling
 
-        for sock in sockets:
+        if not sockets:
+            return
+
+        data = message.encode()
+
+        def send_one(sock: socket.socket) -> None:
             try:
-                sock.sendall(message.encode())
+                sock.sendall(data)
             except OSError: # avoiding dead clients
                 with self.lock:
                     self.players.pop(sock, None)
+                    self.ready_players.discard(sock)
                 try:
                     sock.close()
                 except OSError:
                     pass
+
+        # send to everyone at once, so one slow client doesn't delay the rest
+        with ThreadPoolExecutor(max_workers=len(sockets)) as executor:
+            executor.map(send_one, sockets)
 
 
     def ask_player_move(self, client_socket: socket.socket) -> str | None:
@@ -220,17 +230,18 @@ class ServerGameCoordinator:
             if (client_socket not in self.players or client_socket in self.ready_players):
                 return True
             
+            # remind every 1s while the countdown runs, otherwise every 5s
+            interval = 1.0 if self.lobby_deadline is not None else 5.0
             last = self.last_reminder.get(client_socket, 0.0)
-            if now - last < 1.0:
+            if now - last < interval:
                 return True
-            
+
             self.last_reminder[client_socket] = now
             if self.lobby_deadline is not None:
                 left = max(0, int(self.lobby_deadline - now))
                 data = f"still waiting for /start ({left}s left)\n"
             else:
                 data = "Still waiting for /start\n"
-                time.sleep(5)
 
         try:
             client_socket.sendall(data.encode())
@@ -335,11 +346,11 @@ class ServerGameCoordinator:
             unready = [
                 (sock, nick)
                 for sock, nick in players_snapshot
-                if sock not in self.ready_sockets
+                if sock not in self.ready_players
             ]
             for sock, nick in unready:
                 self.players.pop(sock, None)
-                self.ready_sockets.discard(sock)
+                self.ready_players.discard(sock)
                 self.lobby_deadline = None
 
         for sock, nick in unready:
